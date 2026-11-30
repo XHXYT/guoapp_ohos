@@ -275,13 +275,27 @@ class PlaybackSettingsList extends StatelessWidget {
                   _change(() => session.setBackgroundPlayback(value)),
             ),
           ],
-          if (onMiniWindow case final onMiniWindow?)
+          if (onMiniWindow case final onMiniWindow?) ...[
+            if (Platform.isOhos)
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(tr('应用内小窗播放')),
+                subtitle: Text(
+                  tr('退出播放页后小窗继续播放，可点按小窗返回播放页'),
+                  style: TextStyle(fontSize: 12, color: label.color),
+                ),
+                value: session.inAppPictureInPicture,
+                onChanged: (value) => _change(
+                  () => session.setInAppPictureInPicture(value),
+                ),
+              ),
             ListTile(
               contentPadding: EdgeInsets.zero,
               leading: const Icon(Icons.picture_in_picture_alt_rounded),
               title: Text(tr('小窗播放')),
               onTap: onMiniWindow,
             ),
+          ],
           if (castSupported)
             ListTile(
               contentPadding: EdgeInsets.zero,

@@ -397,6 +397,8 @@ class PlaybackSession extends ChangeNotifier {
   bool get danmakuSupported => SourceSite.byId(detail.drama.source).danmaku;
   bool get danmakuEnabled => _danmakuEnabled;
   bool get backgroundPlayback => _backgroundPlayback;
+  bool get inAppPictureInPicture =>
+      store.playbackPreferences.inAppPictureInPicture;
   PlaybackPreferences get preferences => _preferences;
   DanmakuStyle get danmakuStyle => DanmakuStyle.of(store.playbackPreferences);
   bool get hasPrevious => _index > 0;
@@ -1854,6 +1856,13 @@ class PlaybackSession extends ChangeNotifier {
   Future<void> setBackgroundPlayback(bool value) async {
     if (value == _backgroundPlayback) return;
     await _savePreferences(_preferences.copyWith(backgroundPlayback: value));
+    _notify();
+  }
+
+  Future<void> setInAppPictureInPicture(bool value) async {
+    await _savePreferences(
+      _preferences.copyWith(inAppPictureInPicture: value),
+    );
     _notify();
   }
 

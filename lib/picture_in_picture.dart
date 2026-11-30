@@ -42,10 +42,23 @@ class PictureInPicture extends ChangeNotifier {
   static const _iosChannel = MethodChannel('duanju/ios_pip');
 
   bool get _ios => defaultTargetPlatform == TargetPlatform.iOS;
-  bool get _system => _ios || defaultTargetPlatform == TargetPlatform.android;
+  bool get _ohos => defaultTargetPlatform == TargetPlatform.ohos;
+  bool get _system =>
+      _ios ||
+      defaultTargetPlatform == TargetPlatform.android ||
+      _ohos;
   MethodChannel get _channel => _ios ? _iosChannel : AppDevice.channel;
 
   void Function(String action)? onAction;
+
+  /// ohos: 画中画 surface 回调；surfaceId 为空表示恢复原 surface。
+  void Function(String? surfaceId, int width, int height)? onSurfaceChanged;
+
+  /// ohos: 画中画结束回调；restored=true 表示用户点了「恢复全屏」。
+  void Function(bool restored)? onDeactivated;
+
+  /// ohos: 「应用内小窗播放」开关，开启后回到应用不自动关闭小窗。
+  bool inAppPlayback = false;
   bool _supported = false;
   bool _iosPossible = false;
   bool _active = false;
@@ -61,6 +74,7 @@ class PictureInPicture extends ChangeNotifier {
 
   bool get available => switch (defaultTargetPlatform) {
     TargetPlatform.android => _supported,
+    TargetPlatform.ohos => _supported,
     TargetPlatform.iOS => _supported && (_iosPossible || _active),
     TargetPlatform.windows ||
     TargetPlatform.macOS ||
@@ -92,7 +106,25 @@ class PictureInPicture extends ChangeNotifier {
     final arguments = call.arguments;
     switch (call.method) {
       case 'pictureInPictureChanged':
-        _setActive(arguments is Map && arguments['active'] == true);
+        final map = arguments is Map ? arguments : const {};
+        final active = map['active'] == true;
+        final wasActive = _active;
+        _setActive(active);
+        if (!active) {
+          onSurfaceChanged?.call(null, 0, 0);
+          if (wasActive) {
+            onDeactivated?.call(map['restore'] == true);
+          }
+          return;
+        }
+        final surfaceId = map['surfaceId'];
+        if (surfaceId is String && surfaceId.isNotEmpty) {
+          onSurfaceChanged?.call(
+            surfaceId,
+            (map['width'] as num?)?.toInt() ?? 0,
+            (map['height'] as num?)?.toInt() ?? 0,
+          );
+        }
       case 'pictureInPicturePending':
         if (_ios) {
           _setPending();
@@ -138,6 +170,14 @@ class PictureInPicture extends ChangeNotifier {
   }
 
   void _lifecycleChanged(AppLifecycleState state) {
+    // ohos: 应用回前台时 PiP 窗口不会自动关闭（Android 会）。
+    // 「应用内小窗播放」开启时保留小窗，否则主动退出让画面回到应用内。
+    if (_ohos &&
+        state == AppLifecycleState.resumed &&
+        _active &&
+        !inAppPlayback) {
+      clear();
+    }
     if (_ios || !_pending || state == AppLifecycleState.inactive) return;
     _pending = false;
     notifyListeners();

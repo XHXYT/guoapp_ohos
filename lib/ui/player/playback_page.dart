@@ -14,6 +14,7 @@ import '../app_scope.dart';
 import 'audio_player_page.dart';
 import 'landscape_player_page.dart';
 import 'mini_player.dart';
+import 'pip_playback_keeper.dart';
 import 'playback_handle.dart';
 import 'player_page.dart';
 import 'portrait_player_page.dart';
@@ -41,6 +42,7 @@ class _PlaybackPageState extends State<PlaybackPage> {
   bool _locked = false;
   Player? _bound;
   StreamSubscription<bool>? _playing;
+  late final OhosPipSurface _surface = OhosPipSurface(widget.handle);
 
   PlaybackSession get _session => widget.handle.session;
 
@@ -53,10 +55,12 @@ class _PlaybackPageState extends State<PlaybackPage> {
   @override
   void initState() {
     super.initState();
+    PipPlaybackKeeper.instance.adopt(widget.handle);
     _session.addListener(_changed);
     _padFullscreen.addListener(_padFullscreenChanged);
     _pip.addListener(_pipChanged);
     _pip.onAction = _action;
+    _pip.onSurfaceChanged = _surface.apply;
     _bind();
     WidgetsBinding.instance.addPostFrameCallback((_) => _sync());
   }
@@ -65,15 +69,25 @@ class _PlaybackPageState extends State<PlaybackPage> {
   void dispose() {
     _session.removeListener(_changed);
     _pip.removeListener(_pipChanged);
-    if (_pip.onAction == _action) _pip.onAction = null;
-    _pip.clear();
+    final kept = PipPlaybackKeeper.instance.maybeKeep(
+      widget.handle,
+      widget.store,
+      _surface,
+    );
+    if (!kept) {
+      if (_pip.onAction == _action) _pip.onAction = null;
+      if (_pip.onSurfaceChanged == _surface.apply) {
+        _pip.onSurfaceChanged = null;
+      }
+      _pip.clear();
+    }
     if (_pip.window) unawaited(_restore());
     unawaited(_playing?.cancel());
     _pageScope.dispose();
     if (_padFullscreen.value) _applyPadFullscreen(false);
     _padFullscreen.dispose();
     unawaited(AppDevice.resetBrightness());
-    widget.handle.dispose();
+    if (!kept) widget.handle.dispose();
     super.dispose();
   }
 
@@ -106,6 +120,7 @@ class _PlaybackPageState extends State<PlaybackPage> {
   }
 
   void _bind() {
+    _surface.sync();
     final player = _session.player;
     if (identical(player, _bound)) return;
     _bound = player;
@@ -117,6 +132,8 @@ class _PlaybackPageState extends State<PlaybackPage> {
     if (!mounted) return;
     final session = _session;
     final playing = session.player.state.playing;
+    _pip.inAppPlayback =
+        widget.store.playbackPreferences.inAppPictureInPicture;
     final iosVideo =
         Platform.isIOS &&
         !session.audio &&

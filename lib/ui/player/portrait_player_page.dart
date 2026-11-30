@@ -946,6 +946,13 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
           color: Colors.white,
           activeColor: Theme.of(context).colorScheme.primaryFixedDim,
         ),
+        IconButton(
+          onPressed: () => unawaited(_openSettings()),
+          icon: const Icon(Icons.settings_rounded),
+          color: Colors.white,
+          tooltip: tr('播放设置'),
+          style: IconButton.styleFrom(fixedSize: const Size.square(48)),
+        ),
         if (!desktopPlatform) PlayerLockButton(locked: false, onPressed: _lock),
       ],
     );

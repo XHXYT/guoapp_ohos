@@ -430,6 +430,19 @@ class SettingsSection extends StatelessWidget {
             ),
           ],
         ),
+      if (Platform.isOhos && !television)
+        SettingsCard(
+          children: [
+            SwitchTile(
+              title: tr('应用内小窗播放'),
+              subtitle: tr('退出播放页后小窗继续播放，可点按小窗返回播放页'),
+              value: preferences.inAppPictureInPicture,
+              onChanged: (value) => savePreferences(
+                preferences.copyWith(inAppPictureInPicture: value),
+              ),
+            ),
+          ],
+        ),
       if (Platform.isWindows || Platform.isMacOS || Platform.isLinux)
         SettingsCard(
           children: [

@@ -14,6 +14,7 @@ import '../core_bridge.dart';
 import '../local_store.dart';
 import '../theme_color.dart';
 import '../webdav_sync.dart';
+import 'app_navigator.dart';
 import 'app_scope.dart';
 import 'cover_blur.dart';
 import 'device_registration.dart';
@@ -48,7 +49,6 @@ class DuanjuApp extends StatefulWidget {
 }
 
 class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
-  final _navigator = GlobalKey<NavigatorState>();
   GlobalKey<AppShellState>? _shell;
   int? _shellEpoch;
   Color? _systemColor;
@@ -268,7 +268,7 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
         return true;
       }
     }
-    final root = _navigator.currentState;
+    final root = appNavigatorKey.currentState;
     if (root != null && root.canPop()) {
       unawaited(root.maybePop());
       return true;
@@ -305,7 +305,7 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
     _profileEpoch = epoch;
     if (previous == null) return;
     WidgetsBinding.instance.addPostFrameCallback(
-      (_) => _navigator.currentState?.popUntil((route) => route.isFirst),
+      (_) => appNavigatorKey.currentState?.popUntil((route) => route.isFirst),
     );
   }
 
@@ -361,7 +361,7 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
           : FocusHighlightStrategy.alwaysTouch,
     );
     return MaterialApp(
-      navigatorKey: _navigator,
+      navigatorKey: appNavigatorKey,
       title: appName,
       debugShowCheckedModeBanner: false,
       scrollBehavior: const FocusOutlineScrollBehavior(),

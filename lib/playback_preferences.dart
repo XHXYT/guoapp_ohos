@@ -127,6 +127,7 @@ class PlaybackPreferences {
     this.portraitStyleForWide = false,
     this.directPlay = false,
     this.autoPictureInPicture = false,
+    this.inAppPictureInPicture = false,
     this.backgroundPlayback = false,
     this.mediaControls = true,
     this.videoFit = VideoFit.auto,
@@ -166,6 +167,7 @@ class PlaybackPreferences {
   final bool portraitStyleForWide;
   final bool directPlay;
   final bool autoPictureInPicture;
+  final bool inAppPictureInPicture;
   final bool backgroundPlayback;
   final bool mediaControls;
   final VideoFit videoFit;
@@ -204,6 +206,7 @@ class PlaybackPreferences {
     bool? portraitStyleForWide,
     bool? directPlay,
     bool? autoPictureInPicture,
+    bool? inAppPictureInPicture,
     bool? backgroundPlayback,
     bool? mediaControls,
     VideoFit? videoFit,
@@ -239,6 +242,8 @@ class PlaybackPreferences {
     portraitStyleForWide: portraitStyleForWide ?? this.portraitStyleForWide,
     directPlay: directPlay ?? this.directPlay,
     autoPictureInPicture: autoPictureInPicture ?? this.autoPictureInPicture,
+    inAppPictureInPicture:
+        inAppPictureInPicture ?? this.inAppPictureInPicture,
     backgroundPlayback: backgroundPlayback ?? this.backgroundPlayback,
     mediaControls: mediaControls ?? this.mediaControls,
     videoFit: videoFit ?? this.videoFit,
@@ -277,6 +282,7 @@ class PlaybackPreferences {
     'portraitStyleForWide': portraitStyleForWide,
     'directPlay': directPlay,
     'autoPictureInPicture': autoPictureInPicture,
+    'inAppPictureInPicture': inAppPictureInPicture,
     'backgroundPlayback': backgroundPlayback,
     'mediaControls': mediaControls,
     'videoFit': videoFit.name,
@@ -348,6 +354,8 @@ class PlaybackPreferences {
       portraitStyleForWide: value['portraitStyleForWide'] as bool? ?? false,
       directPlay: value['directPlay'] as bool? ?? false,
       autoPictureInPicture: value['autoPictureInPicture'] as bool? ?? false,
+      inAppPictureInPicture:
+          value['inAppPictureInPicture'] as bool? ?? false,
       backgroundPlayback: value['backgroundPlayback'] as bool? ?? false,
       mediaControls: value['mediaControls'] as bool? ?? true,
       videoFit: VideoFit.values.asNameMap()[value['videoFit']] ?? VideoFit.auto,
