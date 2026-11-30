@@ -102,11 +102,7 @@ func (engine *nativeEngine) moduleIndex(ctx context.Context) ([]moduleIndexEntry
 
 func (engine *nativeEngine) moduleStore(ctx context.Context) (map[string]any, error) {
 	entries, _, err := engine.moduleIndex(ctx)
-	bundled := bundledIndexEntries()
-	if err != nil && len(bundled) == 0 {
-		return nil, err
-	}
-	items := append(bundled, entries...)
+	items := append(bundledIndexEntries(), entries...)
 	result := map[string]any{"items": items}
 	if err != nil {
 		result["warning"] = err.Error()

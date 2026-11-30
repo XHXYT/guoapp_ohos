@@ -65,7 +65,6 @@ Future<List<String?>?> _destinations(List<List<DownloadJob>> groups) async {
   final directory = await FilePicker.platform.getDirectoryPath(
     dialogTitle: tr('选择合并视频的保存文件夹'),
   );
-  );
   if (directory == null) return null;
   return [
     for (final jobs in groups)
