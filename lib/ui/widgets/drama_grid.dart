@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../app_language.dart';
 import '../../drama_feed.dart';
 import '../../models.dart';
 import '../app_scope.dart';
@@ -68,6 +69,7 @@ class DramaSliverGrid extends StatelessWidget {
     required this.onOpen,
     this.onMore,
     this.rankOf,
+    this.watchedOf,
     this.autofocus = false,
     this.entered,
     this.showScore = false,
@@ -79,6 +81,7 @@ class DramaSliverGrid extends StatelessWidget {
   final ValueChanged<Drama> onOpen;
   final ValueChanged<Drama>? onMore;
   final int? Function(Drama drama)? rankOf;
+  final bool Function(Drama drama)? watchedOf;
   final bool autofocus;
   final Set<Object>? entered;
   final bool showScore;
@@ -100,6 +103,7 @@ class DramaSliverGrid extends StatelessWidget {
           child: DramaTile(
             drama: drama,
             rank: rankOf?.call(drama),
+            watched: watchedOf?.call(drama) ?? false,
             autofocus: autofocus && index == 0,
             showScore: showScore,
             exploreBlur: exploreBlur,
@@ -244,14 +248,14 @@ class FeedFooter extends StatelessWidget {
                           onPressed: feed.hasMore
                               ? feed.loadMore
                               : () => feed.reload(force: true),
-                          child: const Text('重试'),
+                          child: Text(tr('重试')),
                         ),
                       ),
                     ],
                   )
                 : feed.hasMore
                 ? null
-                : Text('已经到底了', style: caption),
+                : Text(tr('已经到底了'), style: caption),
           ),
         ),
       ),
@@ -298,7 +302,7 @@ class _DramaGridSkeletonState extends State<DramaGridSkeleton>
 
   @override
   Widget build(BuildContext context) => Semantics(
-    label: '正在加载',
+    label: tr('正在加载'),
     child: ExcludeSemantics(
       child: LayoutBuilder(
         builder: (context, constraints) {

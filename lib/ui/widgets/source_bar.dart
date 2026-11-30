@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../app_language.dart';
 import '../app_scope.dart';
 import 'bar_button.dart';
 import 'page_header.dart';
@@ -33,11 +34,11 @@ class SourceBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final form = AppScope.formFactorOf(context);
-    final hint = '在 $source 中搜索';
+    final hint = tr('在 {0} 中搜索', [source]);
     final switcher = Builder(
       builder: (anchor) => BarButton(
         icon: Icons.public_rounded,
-        tooltip: '切换站源',
+        tooltip: tr('切换站源'),
         onPressed: () => onSwitchSource(anchor),
       ),
     );
@@ -47,11 +48,11 @@ class SourceBar extends StatelessWidget {
       onPressed: onOpenSearch,
     );
     return switch (form) {
-      FormFactor.phone => PageHeader(
+      FormFactor.phone || FormFactor.pad => PageHeader(
         title: source,
         actions: [...leading, switcher, search, ...actions],
       ),
-      FormFactor.pad || FormFactor.window => PageHeader(
+      FormFactor.window => PageHeader(
         title: source,
         actions: [
           ...leading,

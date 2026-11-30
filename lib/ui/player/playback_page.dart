@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
 
 import '../../app_device.dart';
+import '../../app_language.dart';
 import '../../local_store.dart';
 import '../../picture_in_picture.dart';
 import '../../playback_session.dart';
@@ -189,24 +190,6 @@ class _PlaybackPageState extends State<PlaybackPage> {
     if (mounted) Navigator.pop(context);
   }
 
-  KeyEventResult _key(FocusNode _, KeyEvent event) {
-    final key = event.logicalKey;
-    final size = MediaQuery.sizeOf(context);
-    final form = AppScope.formFactorOf(context);
-    if (!desktopPlatform ||
-        form != FormFactor.window && form != FormFactor.pad ||
-        _padFullscreen.value ||
-        _windowFullscreen ||
-        size.width > size.height ||
-        key != LogicalKeyboardKey.f11 &&
-            key != LogicalKeyboardKey.enter &&
-            key != LogicalKeyboardKey.numpadEnter) {
-      return KeyEventResult.ignored;
-    }
-    if (event is KeyDownEvent) _padFullscreen.value = true;
-    return KeyEventResult.handled;
-  }
-
   void _padFullscreenChanged() {
     _applyPadFullscreen(_padFullscreen.value);
     setState(() {});
@@ -232,9 +215,10 @@ class _PlaybackPageState extends State<PlaybackPage> {
   @override
   Widget build(BuildContext context) {
     final live = MediaQuery.of(context);
-    final shown =
-        !Platform.isIOS &&
-        (_pip.shown || _pip.leaving && live.size != _media?.size);
+    final ios = Platform.isIOS;
+    final shown = ios
+        ? _pip.systemWindowActive
+        : _pip.shown || _pip.leaving && live.size != _media?.size;
     if (!shown || _media == null) _media = live;
     return Stack(
       fit: StackFit.expand,
@@ -242,7 +226,7 @@ class _PlaybackPageState extends State<PlaybackPage> {
         FocusScope(
           node: _pageScope,
           autofocus: true,
-          onKeyEvent: _key,
+          descendantsAreFocusable: !ios || !shown,
           child: Offstage(
             offstage: shown,
             child: MediaQuery(
@@ -251,7 +235,16 @@ class _PlaybackPageState extends State<PlaybackPage> {
             ),
           ),
         ),
-        if (shown)
+        if (ios && shown)
+          Scaffold(
+            body: Center(
+              child: OutlinedButton(
+                onPressed: () => unawaited(_enterMini()),
+                child: Text(tr('返回播放器')),
+              ),
+            ),
+          )
+        else if (shown)
           _pip.window
               ? MiniWindowView(
                   handle: widget.handle,
@@ -278,17 +271,20 @@ class _PlaybackPageState extends State<PlaybackPage> {
     if (desktopPlatform) {
       final size = MediaQuery.sizeOf(context);
       return switch (form) {
+        FormFactor.phone when _padFullscreen.value => _padPage(context, mini),
         FormFactor.phone
             when _wideVideo &&
                 !widget.store.playbackPreferences.portraitStyleForWide =>
           LandscapePlayerPage(
             store: widget.store,
             handle: widget.handle,
+            onFullscreen: () => _padFullscreen.value = true,
             onMiniWindow: mini,
           ),
         FormFactor.phone => PortraitPlayerPage(
           store: widget.store,
           handle: widget.handle,
+          onShortcutFullscreen: () => _padFullscreen.value = true,
           onMiniWindow: mini,
         ),
         FormFactor.pad => _padPage(context, mini),
@@ -354,6 +350,9 @@ class _PlaybackPageState extends State<PlaybackPage> {
             store: widget.store,
             handle: widget.handle,
             onFullscreen: _wideVideo ? () => _padFullscreen.value = true : null,
+            onShortcutFullscreen: desktopPlatform
+                ? () => _padFullscreen.value = true
+                : null,
             onMiniWindow: mini,
           );
   }

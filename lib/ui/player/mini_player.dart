@@ -5,15 +5,19 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:window_manager/window_manager.dart';
 
+import '../../app_language.dart';
 import '../../picture_in_picture.dart';
+import '../../desktop_player_bindings.dart';
 import '../../playback_session.dart';
 import '../widgets/contained_slider.dart';
 import '../widgets/focus_ring.dart';
 import 'playback_handle.dart';
 import 'player_surface.dart';
 import 'player_video.dart';
+import 'player_input.dart';
 
 bool playerVisible(AppLifecycleState? state) =>
+    state == null ||
     state == AppLifecycleState.resumed ||
     state == AppLifecycleState.inactive ||
     PictureInPicture.instance.active;
@@ -72,6 +76,10 @@ class MiniWindowView extends StatefulWidget {
 }
 
 class _MiniWindowViewState extends State<MiniWindowView> {
+  late final _inputs = PlayerInputController(
+    session: () => _session,
+    scope: PlayerInputScope.mini,
+  );
   final _focus = FocusNode(debugLabel: 'miniWindow');
   bool _hover = false;
   double? _seekValue;
@@ -93,33 +101,42 @@ class _MiniWindowViewState extends State<MiniWindowView> {
   }
 
   KeyEventResult _key(FocusNode _, KeyEvent event) {
-    if (event is! KeyDownEvent) return KeyEventResult.ignored;
-    switch (event.logicalKey) {
-      case LogicalKeyboardKey.space || LogicalKeyboardKey.mediaPlayPause:
-        _session.togglePlayback();
-      case LogicalKeyboardKey.escape:
-        widget.onRestore();
-      default:
-        return KeyEventResult.ignored;
+    final down = event is KeyDownEvent;
+    final repeat = down || event is KeyRepeatEvent;
+    if (!repeat) return KeyEventResult.ignored;
+    if (event.logicalKey == LogicalKeyboardKey.escape) {
+      if (down) widget.onRestore();
+      return KeyEventResult.handled;
     }
+    final action = _inputs.bindings.resolveKey(event, PlayerInputScope.mini);
+    if (action == null) {
+      return KeyEventResult.ignored;
+    }
+    if (down || action.repeats) _inputs.invoke(action);
     return KeyEventResult.handled;
   }
 
   @override
-  Widget build(BuildContext context) => KeyboardControls(
-    child: Focus(
-      focusNode: _focus,
-      onKeyEvent: _key,
-      child: MouseRegion(
-        onEnter: (_) => setState(() => _hover = true),
-        onExit: (_) => setState(() => _hover = false),
-        child: ListenableBuilder(
-          listenable: _session,
-          builder: (context, _) => StreamBuilder<bool>(
-            stream: _session.player.stream.playing,
-            initialData: _session.player.state.playing,
-            builder: (context, snapshot) =>
-                _body(context, playing: snapshot.data ?? false),
+  Widget build(BuildContext context) => PopScope(
+    canPop: false,
+    onPopInvokedWithResult: (didPop, _) {
+      if (!didPop) widget.onRestore();
+    },
+    child: KeyboardControls(
+      child: Focus(
+        focusNode: _focus,
+        onKeyEvent: _key,
+        child: MouseRegion(
+          onEnter: (_) => setState(() => _hover = true),
+          onExit: (_) => setState(() => _hover = false),
+          child: ListenableBuilder(
+            listenable: _session,
+            builder: (context, _) => StreamBuilder<bool>(
+              stream: _session.player.stream.playing,
+              initialData: _session.player.state.playing,
+              builder: (context, snapshot) =>
+                  _body(context, playing: snapshot.data ?? false),
+            ),
           ),
         ),
       ),
@@ -127,8 +144,15 @@ class _MiniWindowViewState extends State<MiniWindowView> {
   );
 
   Widget _body(BuildContext context, {required bool playing}) {
+    return PlayerPointerRegion(
+      controller: _inputs,
+      child: _bodyContent(context, playing: playing),
+    );
+  }
+
+  Widget _bodyContent(BuildContext context, {required bool playing}) {
     final session = _session;
-    final visible = _hover || !playing || _seekValue != null;
+    final visible = _hover || session.paused || _seekValue != null;
     return Material(
       color: Colors.black,
       child: Stack(
@@ -142,10 +166,10 @@ class _MiniWindowViewState extends State<MiniWindowView> {
           ),
           if (session.loading || session.ready && session.stalled) _spinner,
           if (session.error != null)
-            const IgnorePointer(
+            IgnorePointer(
               child: Center(
                 child: Text(
-                  '暂时无法播放',
+                  tr('暂时无法播放'),
                   style: TextStyle(color: Colors.white, fontSize: 14),
                 ),
               ),
@@ -175,8 +199,8 @@ class _MiniWindowViewState extends State<MiniWindowView> {
           right: 4,
           child: Row(
             children: [
-              _icon(Icons.open_in_full_rounded, '还原', widget.onRestore),
-              _icon(Icons.close_rounded, '关闭', widget.onClose),
+              _icon(Icons.open_in_full_rounded, tr('还原'), widget.onRestore),
+              _icon(Icons.close_rounded, tr('关闭'), widget.onClose),
             ],
           ),
         ),
@@ -186,21 +210,21 @@ class _MiniWindowViewState extends State<MiniWindowView> {
             children: [
               _icon(
                 Icons.skip_previous_rounded,
-                '上一集',
+                tr('上一集'),
                 session.hasPrevious
                     ? () => unawaited(session.previous())
                     : null,
               ),
               _icon(
                 playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                playing ? '暂停' : '播放',
+                playing ? tr('暂停') : tr('播放'),
                 session.ready ? session.togglePlayback : null,
                 size: 48,
                 iconSize: 32,
               ),
               _icon(
                 Icons.skip_next_rounded,
-                '下一集',
+                tr('下一集'),
                 session.hasNext ? () => unawaited(session.next()) : null,
               ),
             ],

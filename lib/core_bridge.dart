@@ -5,9 +5,11 @@ import 'dart:io';
 import 'dart:isolate';
 
 import 'package:ffi/ffi.dart';
+import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 
+import 'app_language.dart';
 import 'models.dart';
 import 'danmaku_models.dart';
 import 'background_downloads.dart';
@@ -31,6 +33,15 @@ String _nativeRequest(String body) {
   final DynamicLibrary library;
   if (Platform.isAndroid || Platform.isOhos) {
     library = DynamicLibrary.open('libduanju_core.so');
+  } else if (Platform.isLinux) {
+    final bundled = path.join(
+      path.dirname(Platform.resolvedExecutable),
+      'lib',
+      'libduanju_core.so',
+    );
+    library = DynamicLibrary.open(
+      File(bundled).existsSync() ? bundled : 'libduanju_core.so',
+    );
   } else if (Platform.isWindows) {
     library = DynamicLibrary.open(
       path.join(path.dirname(Platform.resolvedExecutable), 'duanju_core.dll'),
@@ -38,7 +49,9 @@ String _nativeRequest(String body) {
   } else if (Platform.isIOS || Platform.isMacOS) {
     library = DynamicLibrary.process();
   } else {
-    throw UnsupportedError('当前支持 Android、iOS、Windows、macOS 和 HarmonyOS');
+    throw UnsupportedError(
+      tr('当前支持 Android、iOS、Windows、macOS、Linux 和 HarmonyOS'),
+    );
   }
   final request = library.lookupFunction<_NativeRequest, _DartRequest>(
     'DuanjuRequest',
@@ -49,7 +62,7 @@ String _nativeRequest(String body) {
   try {
     output = request(input);
     if (output == nullptr) {
-      throw StateError('本地核心没有返回结果');
+      throw StateError(tr('本地核心没有返回结果'));
     }
     return output.toDartString();
   } finally {
@@ -117,10 +130,14 @@ class AppFailure implements Exception {
 }
 
 abstract class AppRepository {
+  Future<void> recordVideoDiagnostic(String message) async {
+    DiaryService.add('[Video] $message');
+  }
+
   Future<ResourceSettings> resourceSettings() async => const ResourceSettings();
   Future<ResourceSettings> saveResourceSettings(
     ResourceSettings settings,
-  ) async => throw AppFailure('当前环境不支持资源设置');
+  ) async => throw AppFailure(tr('当前环境不支持资源设置'));
   final catalogUpdates = CatalogUpdates();
   Future<void> cancelPreload() async {}
   Future<PlaybackPlan?> preload(
@@ -129,57 +146,61 @@ abstract class AppRepository {
     int quality = 0,
     bool online = false,
   }) async => null;
-  Future<List<CastDevice>> castDevices() async => throw AppFailure('当前环境不支持投屏');
+  Future<List<CastDevice>> castDevices() async =>
+      throw AppFailure(tr('当前环境不支持投屏'));
   Future<void> castPlay(
     CastDevice device,
     Drama drama,
     Episode episode, {
     int quality = 0,
     double position = 0,
-  }) async => throw AppFailure('当前环境不支持投屏');
-  Future<CastStatus> castStatus() async => throw AppFailure('当前环境不支持投屏');
+  }) async => throw AppFailure(tr('当前环境不支持投屏'));
+  Future<CastStatus> castStatus() async => throw AppFailure(tr('当前环境不支持投屏'));
   Future<void> castControl(String command, {double position = 0}) async {}
   Future<void> cancelDanmaku() async {}
   Future<DanmakuPage> danmaku(
     PlaybackPlan plan, {
     required int startMs,
     required int durationMs,
-  }) async => throw AppFailure('当前环境不支持弹幕');
+  }) async => throw AppFailure(tr('当前环境不支持弹幕'));
   Future<void> cancelCatalog() async {}
   Future<void> cancelSuggestions() async {}
   Future<void> cancelRecommendations() async {}
   Future<Drama?> supplementMetadata(Drama drama) async => null;
   Future<List<DramaSeason>> seasons(Drama drama) async => const [];
   Future<Drama> followCheck(Drama drama) async => (await detail(drama)).drama;
+  Future<List<DramaSeason>> followSeasons(Drama drama) async => seasons(drama);
   Future<CatalogPage> recommendations(
     String source,
     String genre, {
     bool more = false,
     bool force = false,
-  }) async => throw AppFailure('当前环境不支持推荐');
+  }) async => throw AppFailure(tr('当前环境不支持推荐'));
   Future<List<RankingBoard>> rankingBoards() async => const [];
   Future<RankingPage> rankings(
     RankingBoard board, {
     int page = 1,
     bool force = false,
-  }) async => throw AppFailure('当前环境不支持榜单');
+  }) async => throw AppFailure(tr('当前环境不支持榜单'));
   Future<List<CatalogCategory>> categories(
     String source, {
     bool force = false,
-  }) async => const [CatalogCategory.all];
+  }) async => [CatalogCategory.all];
   bool get supportsSourceManagement => false;
   Future<List<SourceModule>> modules() async => const [];
-  Future<ModuleStore> moduleIndex() async => throw AppFailure('当前环境不支持模块商店');
+  Future<ModuleStore> moduleIndex() async =>
+      throw AppFailure(tr('当前环境不支持模块商店'));
   Future<SourceModule> prepareModule({
     String file = '',
     String url = '',
     String indexed = '',
     bool bundled = false,
-  }) async => throw AppFailure('当前环境不支持安装模块');
+  }) async => throw AppFailure(tr('当前环境不支持安装模块'));
   Future<String> installModule(String token) async =>
-      throw AppFailure('当前环境不支持安装模块');
+      throw AppFailure(tr('当前环境不支持安装模块'));
   Future<void> uninstallModule(String id) async =>
-      throw AppFailure('当前环境不支持卸载模块');
+      throw AppFailure(tr('当前环境不支持卸载模块'));
+  Future<bool> updateBundledModules() async => false;
   Map<String, int> missingSourceDownloads() => const {};
   Future<List<String>> suggestions(String source, String query) async =>
       const [];
@@ -188,22 +209,29 @@ abstract class AppRepository {
       (await storage())['directory'] as String? ?? '';
   Future<({String path, String reason})> moveDownloads(
     String directory,
-  ) async => throw AppFailure('当前环境不支持迁移');
+  ) async => throw AppFailure(tr('当前环境不支持迁移'));
   Future<int> workLease(String id, String command) async => 0;
   Future<int> cacheBytes() async => 0;
-  Future<void> clearCache() async => throw AppFailure('当前环境不支持清理缓存');
-  Future<List<String>> deleteAllData() async => throw AppFailure('当前环境不支持删除数据');
+  Future<void> clearCache() async => throw AppFailure(tr('当前环境不支持清理缓存'));
+  Future<List<String>> deleteAllData() async =>
+      throw AppFailure(tr('当前环境不支持删除数据'));
   bool get supportsDownloads => false;
   Future<List<DownloadJob>> downloads() async => [];
   Future<int> enqueueDownloads(
     DramaDetail detail,
     List<Episode> episodes, {
     int quality = 0,
-  }) async => throw AppFailure('当前环境不支持下载');
+  }) async => throw AppFailure(tr('当前环境不支持下载'));
   Future<void> controlDownloads(String command, {String id = ''}) async {}
   Future<DownloadConversion> beginConversion(String id) async =>
-      throw AppFailure('当前环境不支持处理下载');
-  Future<void> finishConversion(String id, String result) async {}
+      throw AppFailure(tr('当前环境不支持处理下载'));
+  Future<void> finishConversion(
+    String id,
+    String result, {
+    int durationMs = 0,
+  }) async {}
+  Future<int> cacheDownloadDanmaku(String id, {int durationMs = 0}) async =>
+      throw AppFailure(tr('当前环境不支持缓存弹幕'));
   Future<DownloadBatchResult> controlDownloadBatch(
     String command,
     List<String> ids,
@@ -238,13 +266,13 @@ abstract class AppRepository {
       true;
   Future<SoraniAccount> soraniAccount() async => const SoraniAccount();
   Future<SoraniCaptcha> soraniCaptcha() async =>
-      throw AppFailure('当前版本不支持登录青空次元');
+      throw AppFailure(tr('当前版本不支持登录青空次元'));
   Future<SoraniAccount> soraniLogin({
     required String identifier,
     required String password,
     required String captchaId,
     required SoraniCaptchaTrack track,
-  }) async => throw AppFailure('当前版本不支持登录青空次元');
+  }) async => throw AppFailure(tr('当前版本不支持登录青空次元'));
   Future<SoraniAccount> soraniLogout() async => const SoraniAccount();
   Future<void> initialize();
   Future<CatalogPage> catalog(
@@ -278,7 +306,7 @@ class NativeRepository extends AppRepository {
 
   void _adminPermission() {
     if (access != null && (access!.locked || !access!.profile.admin)) {
-      throw AppFailure('仅管理员可修改本机资源设置');
+      throw AppFailure(tr('仅管理员可修改本机资源设置'));
     }
   }
 
@@ -366,8 +394,8 @@ class NativeRepository extends AppRepository {
     required int startMs,
     required int durationMs,
   }) async {
-    if (plan.local || plan.session.isEmpty || plan.danmakuId.isEmpty) {
-      throw AppFailure('本集暂不支持弹幕');
+    if (plan.session.isEmpty || plan.danmakuId.isEmpty) {
+      throw AppFailure(tr('本集暂不支持弹幕'));
     }
     return DanmakuPage.fromJson(
       await _read('danmaku', {
@@ -444,7 +472,7 @@ class NativeRepository extends AppRepository {
     bool more = false,
     bool force = false,
   }) async {
-    _authorize(source);
+    _authorize(source, browse: true);
     return CatalogPage.fromJson(
       await _read('recommendations-$source-$genre', {
         'action': 'recommendations',
@@ -477,10 +505,26 @@ class NativeRepository extends AppRepository {
   }
 
   @override
+  Future<List<DramaSeason>> followSeasons(Drama drama) async {
+    _authorize(drama.source);
+    final result = await _call({
+      'action': 'followSeasons',
+      'drama': drama.toJson(),
+    });
+    return [
+      for (final row in result['items'] as List? ?? const [])
+        DramaSeason.fromJson(Map<String, dynamic>.from(row as Map)),
+    ];
+  }
+
+  @override
   bool get supportsSourceManagement => true;
 
   @override
   Future<List<RankingBoard>> rankingBoards() async {
+    if (access != null && !access!.locked && !access!.canBrowse) {
+      return const [];
+    }
     final result = await _call({'action': 'rankingBoards'});
     return [
           for (final row in result['items'] as List? ?? [])
@@ -500,7 +544,7 @@ class NativeRepository extends AppRepository {
     int page = 1,
     bool force = false,
   }) async {
-    _authorize(board.source);
+    _authorize(board.source, browse: true);
     return RankingPage.fromJson(
       await _call({
         'action': 'rankings',
@@ -511,27 +555,32 @@ class NativeRepository extends AppRepository {
     );
   }
 
-  void _authorize(String source, {bool download = false}) {
+  void _authorize(
+    String source, {
+    bool download = false,
+    bool browse = false,
+  }) {
     if (!SourceSite.isAvailable(source)) {
-      throw AppFailure('当前版本不包含此站源');
+      throw AppFailure(tr('当前版本不包含此站源'));
     }
     if (access == null) return;
     if (access!.locked ||
         !access!.allowsSource(source) ||
-        download && !access!.canDownload) {
-      throw AppFailure('当前用户没有此操作权限');
+        download && !access!.canDownload ||
+        browse && !access!.canBrowse) {
+      throw AppFailure(tr('当前用户没有此操作权限'));
     }
   }
 
   void _downloadPermission() {
     if (access != null && (access!.locked || !access!.canDownload)) {
-      throw AppFailure('当前用户仅支持在线观看');
+      throw AppFailure(tr('当前用户仅支持在线观看'));
     }
   }
 
   @override
   Future<List<String>> suggestions(String source, String query) async {
-    _authorize(source);
+    _authorize(source, browse: true);
     final result = await _read('suggestions', {
       'action': 'suggestions',
       'source': source,
@@ -558,7 +607,7 @@ class NativeRepository extends AppRepository {
   Future<({String path, String reason})> moveDownloads(String directory) async {
     _downloadPermission();
     if (access != null && !access!.profile.admin) {
-      throw AppFailure('仅管理员可更改下载目录');
+      throw AppFailure(tr('仅管理员可更改下载目录'));
     }
     await BackgroundDownloads.ensureStarted();
     await workLease('storage', 'start');
@@ -598,7 +647,7 @@ class NativeRepository extends AppRepository {
   @override
   Future<List<String>> deleteAllData() async {
     if (access != null && !access!.profile.admin) {
-      throw AppFailure('仅管理员可删除全部数据');
+      throw AppFailure(tr('仅管理员可删除全部数据'));
     }
     await workLease('storage', 'start');
     try {
@@ -643,7 +692,7 @@ class NativeRepository extends AppRepository {
 
   void _soraniPermission() {
     if (access != null && (access!.locked || !access!.profile.admin)) {
-      throw AppFailure('仅管理员可登录或退出青空次元账号');
+      throw AppFailure(tr('仅管理员可登录或退出青空次元账号'));
     }
   }
 
@@ -699,6 +748,7 @@ class NativeRepository extends AppRepository {
             'cancelPlayback',
             'cancelRead',
             'updateSystemProxy',
+            'recordVideoDiagnostic',
           }.contains(action) ||
           action == 'workLease' && input['command'] == 'end' ||
           action == 'finishConversion' ||
@@ -711,7 +761,9 @@ class NativeRepository extends AppRepository {
                 'disconnect',
               }.contains(input['command']);
       final epoch = access?.profileEpoch;
-      if (!unrestricted && access?.locked == true) throw AppFailure('请先解锁当前用户');
+      if (!unrestricted && access?.locked == true) {
+        throw AppFailure(tr('请先解锁当前用户'));
+      }
       if ({
         'catalog',
         'cached',
@@ -720,7 +772,7 @@ class NativeRepository extends AppRepository {
         'cachedRecommendations',
         'suggestions',
       }.contains(action)) {
-        _authorize(input['source'] as String);
+        _authorize(input['source'] as String, browse: true);
       }
       if ({
             'cover',
@@ -745,6 +797,7 @@ class NativeRepository extends AppRepository {
             'controlDownloads',
             'controlDownloadBatch',
             'beginConversion',
+            'cacheDownloadDanmaku',
             'storage',
             'downloadDirectory',
             'moveDownloads',
@@ -760,6 +813,8 @@ class NativeRepository extends AppRepository {
         Duration(
           seconds: action == 'moveDownloads' || action == 'deleteAllData'
               ? 620
+              : action == 'cacheDownloadDanmaku'
+              ? 130
               : action == 'danmaku'
               ? 15
               : action == 'preload'
@@ -769,7 +824,7 @@ class NativeRepository extends AppRepository {
       );
       if (response['ok'] != true) {
         throw AppFailure(
-          response['error'] as String? ?? '读取失败，请重试',
+          response['error'] as String? ?? tr('读取失败，请重试'),
           code: response['code'] as String? ?? '',
         );
       }
@@ -781,7 +836,7 @@ class NativeRepository extends AppRepository {
         if (action == 'workLease' && input['command'] == 'start') {
           await workLease(input['jobId'] as String, 'end');
         }
-        throw AppFailure('用户已切换，请重新操作');
+        throw AppFailure(tr('用户已切换，请重新操作'));
       }
       return data is Map ? Map<String, dynamic>.from(data) : {};
     } on AppFailure {
@@ -821,11 +876,12 @@ class NativeRepository extends AppRepository {
               'detail',
               'seasons',
               'followCheck',
+              'followSeasons',
               'resolve',
               'fallback',
             }.contains(input['action'])
-            ? '站源响应超时，请重试'
-            : '操作超时，请重试',
+            ? tr('站源响应超时，请重试')
+            : tr('操作超时，请重试'),
       );
     } catch (error) {
       DiaryService.add('[Core] ${input['action']} 调用异常：$error');
@@ -834,8 +890,8 @@ class NativeRepository extends AppRepository {
         error is UnsupportedError ||
                 text.contains('Failed to load dynamic library') ||
                 text.contains('Failed to lookup symbol')
-            ? '本地核心加载失败，请使用完整安装包重新安装'
-            : '应用内部出错，请重试；反复出现时请带上日记反馈',
+            ? tr('本地核心加载失败，请使用完整安装包重新安装')
+            : tr('应用内部出错，请重试；反复出现时请带上日记反馈'),
       );
     }
   }
@@ -903,6 +959,16 @@ class NativeRepository extends AppRepository {
   }
 
   @override
+  Future<bool> updateBundledModules() async {
+    final result = await _call({'action': 'updateBundledModules'});
+    if (result['updated'] == true) {
+      _installSources(result['sources']);
+      return true;
+    }
+    return false;
+  }
+
+  @override
   Map<String, int> missingSourceDownloads() {
     final counts = <String, int>{};
     for (final job in _downloadCache.$2) {
@@ -912,6 +978,17 @@ class NativeRepository extends AppRepository {
       }
     }
     return counts;
+  }
+
+  @override
+  Future<void> recordVideoDiagnostic(String message) async {
+    debugPrint('[Diary] [Video] $message');
+    try {
+      await _call({'action': 'recordVideoDiagnostic', 'message': message});
+    } catch (_) {
+      DiaryService.add('[Video] $message');
+      DiaryService.add('[Video] 写入诊断文件失败');
+    }
   }
 
   @override
@@ -1012,7 +1089,7 @@ class NativeRepository extends AppRepository {
       'force': force,
     });
     final file = result['path'] as String? ?? '';
-    if (file.isEmpty) throw AppFailure('海报暂不可用');
+    if (file.isEmpty) throw AppFailure(tr('海报暂不可用'));
     if (result['heic'] != true) return _rememberCover(key, file);
     final converted = await _coverDecoder.convert(
       file,
@@ -1020,7 +1097,7 @@ class NativeRepository extends AppRepository {
       force: force,
     );
     _authorize(drama.source);
-    if (epoch != access?.profileEpoch) throw AppFailure('用户已切换，请重新操作');
+    if (epoch != access?.profileEpoch) throw AppFailure(tr('用户已切换，请重新操作'));
     return _rememberCover(key, converted);
   }
 
@@ -1120,7 +1197,7 @@ class NativeRepository extends AppRepository {
     _authorize(detail.drama.source, download: true);
     final epoch = access?.profileEpoch;
     await BackgroundDownloads.ensureStarted();
-    if (epoch != access?.profileEpoch) throw AppFailure('用户已切换，请重新操作');
+    if (epoch != access?.profileEpoch) throw AppFailure(tr('用户已切换，请重新操作'));
     final result = await _call({
       'action': 'enqueueDownloads',
       'drama': detail.drama.toJson(),
@@ -1141,7 +1218,7 @@ class NativeRepository extends AppRepository {
     _authorize(detail.drama.source, download: true);
     final epoch = access?.profileEpoch;
     await BackgroundDownloads.ensureStarted();
-    if (epoch != access?.profileEpoch) throw AppFailure('用户已切换，请重新操作');
+    if (epoch != access?.profileEpoch) throw AppFailure(tr('用户已切换，请重新操作'));
     final result = await _call({
       'action': 'enqueueDownloads',
       'force': true,
@@ -1161,13 +1238,15 @@ class NativeRepository extends AppRepository {
   ) async {
     _downloadPermission();
     final epoch = access?.profileEpoch;
-    if (ids.isEmpty || ids.length > 500) throw AppFailure('每批请选择 1 至 500 个任务');
+    if (ids.isEmpty || ids.length > 500) {
+      throw AppFailure(tr('每批请选择 1 至 500 个任务'));
+    }
     final visible = (await downloads()).map((job) => job.id).toSet();
     if (ids.any((id) => !visible.contains(id))) {
-      throw AppFailure('部分任务已删除或当前用户无权操作，请刷新');
+      throw AppFailure(tr('部分任务已删除或当前用户无权操作，请刷新'));
     }
     if (command == 'resume') await BackgroundDownloads.ensureStarted();
-    if (epoch != access?.profileEpoch) throw AppFailure('用户已切换，请重新操作');
+    if (epoch != access?.profileEpoch) throw AppFailure(tr('用户已切换，请重新操作'));
     return DownloadBatchResult.fromJson(
       await _call({
         'action': 'controlDownloadBatch',
@@ -1198,7 +1277,7 @@ class NativeRepository extends AppRepository {
         return;
       }
       if (!visible.any((job) => job.id == id)) {
-        throw AppFailure('当前用户没有此下载任务权限');
+        throw AppFailure(tr('当前用户没有此下载任务权限'));
       }
     }
     await _call({
@@ -1219,8 +1298,27 @@ class NativeRepository extends AppRepository {
   }
 
   @override
-  Future<void> finishConversion(String id, String result) async {
-    await _call({'action': 'finishConversion', 'jobId': id, 'command': result});
+  Future<void> finishConversion(
+    String id,
+    String result, {
+    int durationMs = 0,
+  }) async {
+    await _call({
+      'action': 'finishConversion',
+      'jobId': id,
+      'command': result,
+      if (durationMs > 0) 'durationMs': durationMs,
+    });
+  }
+
+  @override
+  Future<int> cacheDownloadDanmaku(String id, {int durationMs = 0}) async {
+    final result = await _call({
+      'action': 'cacheDownloadDanmaku',
+      'jobId': id,
+      if (durationMs > 0) 'durationMs': durationMs,
+    });
+    return intValue(result['count']);
   }
 
   @override

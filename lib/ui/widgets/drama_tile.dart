@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../app_language.dart';
 import '../../models.dart';
 import '../app_scope.dart';
 import '../theme/motion.dart';
@@ -131,22 +132,26 @@ class DramaTile extends StatelessWidget {
     this.autofocus = false,
     this.showScore = false,
     this.exploreBlur = false,
+    this.watched = false,
   });
   final Drama drama;
   final VoidCallback onTap;
   final bool showScore;
   final bool exploreBlur;
+  final bool watched;
   final String? subtitle;
   final int? rank;
   final VoidCallback? onMore;
   final FocusNode? focusNode;
   final bool autofocus;
 
-  static TextStyle titleStyle(BuildContext context) => TextStyle(
-    fontSize: AppScope.of(context).television ? 15 : 14,
-    fontWeight: FontWeight.w600,
-    height: 1.3,
-  );
+  static TextStyle titleStyle(BuildContext context, {bool watched = false}) =>
+      TextStyle(
+        fontSize: AppScope.of(context).television ? 15 : 14,
+        fontWeight: watched ? FontWeight.w400 : FontWeight.w600,
+        height: 1.3,
+        color: watched ? Theme.of(context).colorScheme.onSurfaceVariant : null,
+      );
 
   static TextStyle subtitleStyle(BuildContext context) => TextStyle(
     fontSize: AppScope.of(context).television ? 13 : 12,
@@ -170,17 +175,21 @@ class DramaTile extends StatelessWidget {
       showScore: showScore,
       exploreBlur: exploreBlur,
     ),
-    label:
-        '${rank == null ? '' : '第$rank名，'}'
-        '${drama.title}，${drama.episodes}集${drama.vip ? '，VIP' : ''}'
-        '${showScore && drama.score.isNotEmpty ? '，评分${drama.score}' : ''}',
+    label: [
+      if (rank != null) tr('第{0}名', [rank]),
+      drama.title,
+      if (watched) tr('已看过'),
+      tr('{0}集', [drama.episodes]),
+      if (drama.vip) 'VIP',
+      if (showScore && drama.score.isNotEmpty) tr('评分{0}', [drama.score]),
+    ].join(tr('，')),
     onTap: onTap,
     onMore: onMore,
     focusNode: focusNode,
     autofocus: autofocus,
     caption: [
       const SizedBox(height: 9),
-      _line(context, drama.title, titleStyle(context), 2),
+      _line(context, drama.title, titleStyle(context, watched: watched), 2),
       const SizedBox(height: 4),
       _line(context, subtitle ?? drama.category, subtitleStyle(context), 1),
     ],
@@ -358,8 +367,7 @@ class ProgressPoster extends StatelessWidget {
             ],
           ],
         ),
-        label:
-            '${drama.title}，${tag == null ? '' : '$tag，'}${badge == null ? '' : '$badge，'}$caption',
+        label: [drama.title, ?tag, ?badge, caption].join(tr('，')),
         checked: selected,
         onTap: onTap,
         onMore: onMore,

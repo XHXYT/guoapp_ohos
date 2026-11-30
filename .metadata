@@ -18,6 +18,9 @@ migration:
     - platform: ohos
       create_revision: 650641656fef1d0578f0bc1ed8f7a35087fc99f3
       base_revision: 650641656fef1d0578f0bc1ed8f7a35087fc99f3
+    - platform: linux
+      create_revision: c197ca5199e9ee5661e865596c9c07294dfab51c
+      base_revision: c197ca5199e9ee5661e865596c9c07294dfab51c
 
   # User provided section
 
