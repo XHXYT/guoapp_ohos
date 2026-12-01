@@ -156,6 +156,9 @@ type nativeEngine struct {
 	playbackMu          sync.Mutex
 	playbackSequence    int64
 	playbackCancel      context.CancelFunc
+	trackedMu           sync.Mutex
+	trackedEntries      []moduleIndexEntry
+	trackedAt           time.Time
 	sourceCatalogMu     sync.Mutex
 	sourceCatalogs      map[string]chan struct{}
 }

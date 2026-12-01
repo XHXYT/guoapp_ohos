@@ -85,6 +85,134 @@ func parseModuleIndex(raw []byte) ([]moduleIndexEntry, error) {
 	return entries, nil
 }
 
+// 官方索引之外随请求合并进在线仓库的附加模块。
+// 红果已从官方索引撤回（Xanerix/guoapp#256），这里动态跟踪原仓库：
+// main 分支 manifest 的版本号即最新 tag，按 tag 实时下载文件计算 sha256 生成条目，
+// 解析失败时回退到下面的内置快照；上游重新收录时自动去重。
+var moduleTrackedRepos = []moduleTrackedRepo{
+	{ID: "hongguo", Repo: "hhhaieee/hongguo"},
+}
+
+const moduleTrackCacheTTL = time.Hour
+
+// 内置快照兜底：动态解析失败（仓库改名、网络不通等）时仍能展示并安装旧版。
+var moduleExtraIndexEntries = []moduleIndexEntry{
+	{
+		ID:          "hongguo",
+		Name:        "红果",
+		Version:     "1.0.15",
+		Description: "短剧 · 漫剧 · AI 剧 · 听书",
+		API:         moduleAPIVersion,
+		Repo:        "hhhaieee/hongguo",
+		Tag:         "v1.0.15",
+		SHA256: map[string]string{
+			moduleManifest: "e545e8e0be485e1cb5f24ce9bc5bc91f82d46e79a286f267370235e154f039bd",
+			moduleEntry:    "30d7aa8340472d939afadbd0b7529c951d8a4e46e393e7f541005283c0fb8141",
+		},
+	},
+}
+
+type moduleTrackedRepo struct {
+	ID   string
+	Repo string
+}
+
+func (engine *nativeEngine) trackedModuleEntries(ctx context.Context) []moduleIndexEntry {
+	engine.trackedMu.Lock()
+	defer engine.trackedMu.Unlock()
+	if engine.trackedEntries == nil || time.Since(engine.trackedAt) >= moduleTrackCacheTTL {
+		engine.trackedAt = time.Now()
+		if entries, err := engine.resolveTrackedModules(ctx); err == nil {
+			engine.trackedEntries = entries
+		}
+	}
+	if engine.trackedEntries != nil {
+		return engine.trackedEntries
+	}
+	return moduleExtraIndexEntries
+}
+
+func (engine *nativeEngine) resolveTrackedModules(ctx context.Context) ([]moduleIndexEntry, error) {
+	entries := make([]moduleIndexEntry, 0, len(moduleTrackedRepos))
+	for _, tracked := range moduleTrackedRepos {
+		entry, err := engine.resolveTrackedModule(ctx, tracked)
+		if err != nil {
+			return nil, err
+		}
+		entries = append(entries, entry)
+	}
+	return entries, nil
+}
+
+func (engine *nativeEngine) resolveTrackedModule(ctx context.Context, tracked moduleTrackedRepo) (moduleIndexEntry, error) {
+	head, err := engine.fetchRepoFile(ctx, tracked.Repo, "main", moduleManifest, moduleManifestBytes)
+	if err != nil {
+		return moduleIndexEntry{}, err
+	}
+	var manifest struct {
+		ID          string `json:"id"`
+		Name        string `json:"name"`
+		Version     string `json:"version"`
+		Description string `json:"description"`
+		Adult       bool   `json:"adult"`
+	}
+	if err := json.Unmarshal(head, &manifest); err != nil {
+		return moduleIndexEntry{}, fmt.Errorf("解析 %s 的 %s 失败", tracked.Repo, moduleManifest)
+	}
+	tag := "v" + manifest.Version
+	if manifest.ID != tracked.ID || !moduleIndexTag.MatchString(tag) {
+		return moduleIndexEntry{}, fmt.Errorf("%s 的 manifest 版本信息无效", tracked.Repo)
+	}
+	entry := moduleIndexEntry{
+		ID:          manifest.ID,
+		Name:        manifest.Name,
+		Version:     manifest.Version,
+		Description: manifest.Description,
+		API:         moduleAPIVersion,
+		Adult:       manifest.Adult,
+		Repo:        tracked.Repo,
+		Tag:         tag,
+		SHA256:      map[string]string{},
+	}
+	for _, name := range []string{moduleManifest, moduleEntry} {
+		data, err := engine.fetchRepoFile(ctx, tracked.Repo, tag, name, moduleEntryBytes)
+		if err != nil {
+			return moduleIndexEntry{}, err
+		}
+		sum := sha256.Sum256(data)
+		entry.SHA256[name] = hex.EncodeToString(sum[:])
+	}
+	if !entry.usable() {
+		return moduleIndexEntry{}, fmt.Errorf("%s 的 manifest 信息不完整", tracked.Repo)
+	}
+	return entry, nil
+}
+
+func (engine *nativeEngine) fetchRepoFile(ctx context.Context, repo, ref, name string, limit int) ([]byte, error) {
+	var failures []string
+	for _, pattern := range moduleFileAddresses {
+		data, err := engine.fetchModuleResource(ctx, fmt.Sprintf(pattern, repo, ref, name), limit)
+		if err == nil {
+			return data, nil
+		}
+		failures = append(failures, err.Error())
+	}
+	return nil, fmt.Errorf("下载 %s 的 %s 失败：%s", repo, name, strings.Join(failures, "；"))
+}
+
+func (engine *nativeEngine) appendExtraModuleEntries(ctx context.Context, entries []moduleIndexEntry) []moduleIndexEntry {
+	present := map[string]bool{}
+	for _, entry := range entries {
+		present[entry.ID] = true
+	}
+	for _, entry := range engine.trackedModuleEntries(ctx) {
+		if !present[entry.ID] {
+			entries = append(entries, entry)
+		}
+	}
+	return entries
+}
+
 func (engine *nativeEngine) moduleIndex(ctx context.Context) ([]moduleIndexEntry, int, error) {
 	var failures []string
 	for mirror, address := range moduleIndexAddresses {
@@ -92,7 +220,7 @@ func (engine *nativeEngine) moduleIndex(ctx context.Context) ([]moduleIndexEntry
 		if err == nil {
 			var entries []moduleIndexEntry
 			if entries, err = parseModuleIndex(raw); err == nil {
-				return entries, mirror, nil
+				return engine.appendExtraModuleEntries(ctx, entries), mirror, nil
 			}
 		}
 		failures = append(failures, err.Error())

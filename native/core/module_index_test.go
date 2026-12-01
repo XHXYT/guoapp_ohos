@@ -7,113 +7,111 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
-	"strings"
 	"sync/atomic"
 	"testing"
-	"testing/fstest"
+	"time"
 )
 
-func TestModuleIndexInstallFallsBackAndVerifies(t *testing.T) {
-	example := filepath.Join("..", "module_example", "jsexample")
-	files := map[string][]byte{}
-	sums := map[string]string{}
-	for _, name := range []string{moduleManifest, moduleEntry} {
-		data, err := os.ReadFile(filepath.Join(example, name))
-		if err != nil {
-			t.Fatal(err)
+func TestExtraModuleEntriesUsable(t *testing.T) {
+	for _, entry := range moduleExtraIndexEntries {
+		if !entry.usable() {
+			t.Errorf("内置快照条目 %s 未通过索引校验", entry.ID)
 		}
-		sum := sha256.Sum256(data)
-		files[name], sums[name] = data, hex.EncodeToString(sum[:])
 	}
-	entry := func(id, repo string, api int, hashes map[string]string) moduleIndexEntry {
-		return moduleIndexEntry{ID: id, Name: id, Version: "1.0.0", API: api, Repo: repo, Tag: "v1.0.0", SHA256: hashes}
+}
+
+func TestAppendExtraModuleEntriesDeduplicates(t *testing.T) {
+	engine := &nativeEngine{
+		trackedEntries: moduleExtraIndexEntries,
+		trackedAt:      time.Now(),
 	}
-	wrong := map[string]string{moduleManifest: strings.Repeat("0", 64), moduleEntry: strings.Repeat("0", 64)}
-	index, err := json.Marshal(map[string]any{"format": moduleIndexFormat, "modules": []moduleIndexEntry{
-		entry("jsexample", "owner/jsexample", moduleAPIVersion, sums),
-		entry("future", "owner/jsexample", moduleAPIVersion+1, sums),
-		entry("renamed", "owner/jsexample", moduleAPIVersion, sums),
-		entry("tampered", "owner/jsexample", moduleAPIVersion, wrong),
-		entry("bad-repo", "../jsexample", moduleAPIVersion, sums),
-	}})
+	base := []moduleIndexEntry{{ID: "hongguo", Name: "官方版本", API: moduleAPIVersion}}
+	if merged := engine.appendExtraModuleEntries(context.Background(), base); len(merged) != len(base) {
+		t.Errorf("与官方索引重复时应去重，得到 %d 条", len(merged))
+	}
+	if merged := engine.appendExtraModuleEntries(context.Background(), nil); len(merged) != len(moduleTrackedRepos) {
+		t.Errorf("空索引应附加全部跟踪条目，得到 %d 条", len(merged))
+	}
+}
+
+func TestTrackedModuleResolutionAndCache(t *testing.T) {
+	manifest, err := json.Marshal(map[string]any{
+		"id":          "hongguo",
+		"name":        "红果",
+		"version":     "9.9.9",
+		"description": "短剧 · 漫剧 · AI 剧 · 听书",
+		"api":         moduleAPIVersion,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	var staleHits atomic.Int32
+	code := []byte("module.exports = {};\n")
+	manifestSum := sha256.Sum256(manifest)
+	codeSum := sha256.Sum256(code)
+
+	var hits atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		switch {
-		case request.URL.Path == "/broken/index.json":
-			http.Error(writer, "down", http.StatusBadGateway)
-		case request.URL.Path == "/index.json":
-			_, _ = writer.Write(index)
-		case strings.HasPrefix(request.URL.Path, "/stale/"):
-			staleHits.Add(1)
-			_, _ = writer.Write([]byte("stale"))
-		case strings.HasPrefix(request.URL.Path, "/files/owner/jsexample/v1.0.0/"):
-			_, _ = writer.Write(files[filepath.Base(request.URL.Path)])
+		hits.Add(1)
+		switch request.URL.Path {
+		case "/hhhaieee/hongguo/main/" + moduleManifest, "/hhhaieee/hongguo/v9.9.9/" + moduleManifest:
+			_, _ = writer.Write(manifest)
+		case "/hhhaieee/hongguo/v9.9.9/" + moduleEntry:
+			_, _ = writer.Write(code)
 		default:
 			http.NotFound(writer, request)
 		}
 	}))
 	t.Cleanup(server.Close)
-	addresses, patterns := moduleIndexAddresses, moduleFileAddresses
-	moduleIndexAddresses = []string{server.URL + "/broken/index.json", server.URL + "/index.json"}
-	moduleFileAddresses = []string{server.URL + "/stale/%s/%s/%s", server.URL + "/files/%s/%s/%s"}
-	t.Cleanup(func() { moduleIndexAddresses, moduleFileAddresses = addresses, patterns })
 
-	engine := &nativeEngine{downloader: &Downloader{cfg: Config{dataDir: t.TempDir()}, client: server.Client()}, cacheDirectory: t.TempDir()}
-	ctx := context.Background()
-	entries, mirror, err := engine.moduleIndex(ctx)
-	if err != nil || mirror != 1 || len(entries) != 3 || entries[0].ID != "jsexample" || entries[1].ID != "renamed" || entries[2].ID != "tampered" {
-		t.Fatalf("index = %+v, %v", entries, err)
+	previous := moduleFileAddresses
+	moduleFileAddresses = []string{server.URL + "/%s/%s/%s"}
+	t.Cleanup(func() { moduleFileAddresses = previous })
+
+	engine := &nativeEngine{
+		downloader:     &Downloader{cfg: Config{dataDir: t.TempDir()}, client: server.Client()},
+		cacheDirectory: t.TempDir(),
 	}
-	info, err := engine.prepareModule(ctx, "", "", "jsexample", false)
-	if err != nil || info.ID != "jsexample" || info.Token == "" || staleHits.Load() != 0 {
-		t.Fatalf("prepare = %+v, %v, stale hits %d", info, err, staleHits.Load())
+	entries := engine.trackedModuleEntries(context.Background())
+	if len(entries) != 1 {
+		t.Fatalf("解析出 %d 条跟踪条目", len(entries))
 	}
-	moduleFileAddresses = []string{server.URL + "/files/%s/%s/%s", server.URL + "/stale/%s/%s/%s"}
-	if info, err := engine.prepareModule(ctx, "", "", "jsexample", false); err != nil || info.ID != "jsexample" || staleHits.Load() != 2 {
-		t.Fatalf("fallback prepare = %+v, %v, stale hits %d", info, err, staleHits.Load())
+	entry := entries[0]
+	if entry.ID != "hongguo" || entry.Version != "9.9.9" || entry.Tag != "v9.9.9" {
+		t.Fatalf("解析结果不符：%+v", entry)
 	}
-	if _, err := engine.prepareModule(ctx, "", "", "renamed", false); err == nil || !strings.Contains(err.Error(), "实际是模块 jsexample") {
-		t.Fatalf("renamed error = %v", err)
+	if entry.SHA256[moduleManifest] != hex.EncodeToString(manifestSum[:]) ||
+		entry.SHA256[moduleEntry] != hex.EncodeToString(codeSum[:]) {
+		t.Fatalf("解析哈希不符：%+v", entry.SHA256)
 	}
-	if _, err := engine.prepareModule(ctx, "", "", "tampered", false); err == nil || !strings.Contains(err.Error(), "校验不符") {
-		t.Fatalf("tampered error = %v", err)
-	}
-	if _, err := engine.prepareModule(ctx, "", "", "future", false); err == nil || !strings.Contains(err.Error(), "没有 future") {
-		t.Fatalf("future error = %v", err)
+	if !entry.usable() {
+		t.Fatalf("解析条目未通过校验：%+v", entry)
 	}
 
-	previous := bundledModules
-	bundledModules = fstest.MapFS{
-		"jsexample/" + moduleManifest: {Data: []byte(strings.Replace(string(files[moduleManifest]), `"version": "1.0.0"`, `"version": "0.9.0"`, 1))},
-		"jsexample/" + moduleEntry:    {Data: files[moduleEntry]},
+	cached := engine.trackedModuleEntries(context.Background())
+	if len(cached) != 1 || cached[0].Tag != entry.Tag {
+		t.Fatalf("缓存条目不符：%+v", cached)
 	}
-	t.Cleanup(func() { bundledModules = previous })
-	store, err := engine.moduleStore(ctx)
-	items, _ := store["items"].([]moduleIndexEntry)
-	if err != nil || len(items) != 4 || !items[0].Bundled || items[0].Version != "0.9.0" || items[1].Bundled || items[1].ID != "jsexample" {
-		t.Fatalf("store with bundled and indexed copies = %+v, %v", items, err)
-	}
-	if info, err := engine.prepareModule(ctx, "", "", "jsexample", true); err != nil || info.Version != "0.9.0" {
-		t.Fatalf("bundled prepare = %+v, %v", info, err)
-	}
-	if info, err := engine.prepareModule(ctx, "", "", "jsexample", false); err != nil || info.Version != "1.0.0" {
-		t.Fatalf("indexed prepare beside bundled = %+v, %v", info, err)
-	}
-	if _, err := engine.prepareModule(ctx, "", "", "renamed", true); err == nil || !strings.Contains(err.Error(), "没有内置 renamed") {
-		t.Fatalf("missing bundled error = %v", err)
-	}
-	if _, err := parseModuleIndex([]byte(`{"format": 2, "modules": []}`)); err == nil || !strings.Contains(err.Error(), "更新应用") {
-		t.Fatalf("format error = %v", err)
+	if hits.Load() != 3 {
+		t.Fatalf("应缓存解析结果不再重复请求，实际请求 %d 次", hits.Load())
 	}
 }
 
-func TestModuleIndexMirrorsMatchFilePatterns(t *testing.T) {
-	if len(moduleIndexAddresses) != len(moduleFileAddresses) {
-		t.Fatalf("index mirrors (%d) != file mirrors (%d)", len(moduleIndexAddresses), len(moduleFileAddresses))
+func TestTrackedModuleFallsBackToSnapshot(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		http.Error(writer, "unavailable", http.StatusBadGateway)
+	}))
+	t.Cleanup(server.Close)
+
+	previous := moduleFileAddresses
+	moduleFileAddresses = []string{server.URL + "/%s/%s/%s"}
+	t.Cleanup(func() { moduleFileAddresses = previous })
+
+	engine := &nativeEngine{
+		downloader:     &Downloader{cfg: Config{dataDir: t.TempDir()}, client: server.Client()},
+		cacheDirectory: t.TempDir(),
+	}
+	entries := engine.trackedModuleEntries(context.Background())
+	if len(entries) != len(moduleExtraIndexEntries) || entries[0].Tag != "v1.0.15" {
+		t.Fatalf("解析失败应回退内置快照，得到 %+v", entries)
 	}
 }
