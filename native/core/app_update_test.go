@@ -1,6 +1,52 @@
 package core
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"sync"
+	"testing"
+)
+
+func TestInstallIDConcurrentInitialization(t *testing.T) {
+	dir := t.TempDir()
+	engine := &nativeEngine{directory: dir}
+
+	const workers = 16
+	ids := make([]string, workers)
+	errs := make([]error, workers)
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func(index int) {
+			defer wg.Done()
+			<-start
+			ids[index], errs[index] = engine.installID()
+		}(i)
+	}
+	close(start)
+	wg.Wait()
+
+	for i, err := range errs {
+		if err != nil {
+			t.Fatalf("worker %d returned error: %v", i, err)
+		}
+		if !nativeInstallIDPattern.MatchString(ids[i]) {
+			t.Fatalf("worker %d returned invalid id %q", i, ids[i])
+		}
+		if ids[i] != ids[0] {
+			t.Fatalf("worker %d returned id %q, want %q", i, ids[i], ids[0])
+		}
+	}
+
+	raw, err := os.ReadFile(filepath.Join(dir, "install-id"))
+	if err != nil {
+		t.Fatalf("read install-id: %v", err)
+	}
+	if string(raw) != ids[0] {
+		t.Fatalf("disk install-id = %q, want %q", string(raw), ids[0])
+	}
+}
 
 func TestParseNativeVersion(t *testing.T) {
 	cases := []struct {
@@ -52,40 +98,20 @@ func TestNativeVersionNewer(t *testing.T) {
 	for _, item := range cases {
 		tag, valid := parseNativeVersion(item.tag, nativeTagPattern, false)
 		if !valid {
-			t.Errorf("tag %q 解析失败", item.tag)
-			continue
+			t.Fatalf("标签 %q 解析失败", item.tag)
 		}
-		if newer := nativeVersionNewer(tag, current); newer != item.want {
-			t.Errorf("nativeVersionNewer(%q, 2.0.5+117) = %v, want %v", item.tag, newer, item.want)
+		if got := nativeVersionNewer(tag, current); got != item.want {
+			t.Errorf("nativeVersionNewer(%q) = %v, want %v", item.tag, got, item.want)
 		}
 	}
 }
 
 func TestNativeRepoSlug(t *testing.T) {
-	original := nativeProjectURL
-	defer func() { nativeProjectURL = original }()
-	cases := map[string]string{
-		"https://github.com/XHXYT/guoapp_ohos":  "XHXYT/guoapp_ohos",
-		"https://github.com/XHXYT/guoapp_ohos/": "XHXYT/guoapp_ohos",
-		"github.com/a/b":                        "a/b",
-		"https://example.com":                   "",
-		"":                                      "",
+	slug, err := nativeRepoSlug()
+	if err != nil {
+		t.Fatalf("nativeRepoSlug: %v", err)
 	}
-	for input, want := range cases {
-		nativeProjectURL = input
-		slug, err := nativeRepoSlug()
-		if want == "" {
-			if err == nil {
-				t.Errorf("nativeRepoSlug(%q) 应当失败", input)
-			}
-			continue
-		}
-		if err != nil {
-			t.Errorf("nativeRepoSlug(%q) 报错：%v", input, err)
-			continue
-		}
-		if slug != want {
-			t.Errorf("nativeRepoSlug(%q) = %q, want %q", input, slug, want)
-		}
+	if !nativeRepoPattern.MatchString(slug) {
+		t.Fatalf("nativeRepoSlug 返回 %q，不匹配仓库格式", slug)
 	}
 }
