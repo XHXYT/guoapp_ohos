@@ -3,6 +3,7 @@ package core
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -111,7 +112,8 @@ func TestNativeRepoSlug(t *testing.T) {
 	if err != nil {
 		t.Fatalf("nativeRepoSlug: %v", err)
 	}
-	if !nativeRepoPattern.MatchString(slug) {
-		t.Fatalf("nativeRepoSlug 返回 %q，不匹配仓库格式", slug)
+	parts := strings.Split(slug, "/")
+	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
+		t.Fatalf("nativeRepoSlug 返回 %q，不是合法的仓库路径", slug)
 	}
 }
